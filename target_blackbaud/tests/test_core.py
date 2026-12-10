@@ -257,7 +257,7 @@ def test_ambiguous_email_without_last_still_fails_when_disambiguating(api, run_t
         config={"disambiguate_email_matches_by_last_name": True},
     )
     assert state["summary"]["constituents"]["fail"] == 1
-    assert "Multiple constituents" in state["bookmarks"]["constituents"][0]["error"]
+    assert "no last name" in state["bookmarks"]["constituents"][0]["error"]
 
 
 def test_ambiguous_email_no_last_overlap_creates(api, run_target):
@@ -340,6 +340,113 @@ def test_ambiguous_email_resolves_match_on_later_search_page(api, run_target):
     )
     assert state["summary"]["constituents"]["updated"] == 1
     assert state["bookmarks"]["constituents"][0]["id"] == "6"
+
+
+def test_single_email_match_resolves_by_last_name(api, run_target):
+    api.get(
+        BASE + "constituent/v1/constituents/search",
+        json={"value": [{"id": "1"}]},
+    )
+    api.get(BASE + "constituent/v1/constituents/1", json={"id": "1", "last": "Donor"})
+    add_json(
+        api, "PATCH", "constituent/v1/constituents/1", {"preferred_name": "JJ"}
+    )
+    state = run_target(
+        [
+            (
+                "constituents",
+                {
+                    "externalId": "donor-single",
+                    "last": "Donor",
+                    "email": {"address": "existing@example.com"},
+                    "preferred_name": "JJ",
+                },
+            )
+        ],
+        config={"disambiguate_email_matches_by_last_name": True},
+    )
+    assert state["summary"]["constituents"]["updated"] == 1
+    assert state["bookmarks"]["constituents"][0]["id"] == "1"
+
+
+def test_single_email_match_without_last_fails_when_disambiguating(api, run_target):
+    api.get(
+        BASE + "constituent/v1/constituents/search",
+        json={"value": [{"id": "1"}]},
+    )
+    state = run_target(
+        [
+            (
+                "constituents",
+                {
+                    "externalId": "single-no-last",
+                    "email": {"address": "existing@example.com"},
+                },
+            )
+        ],
+        config={"disambiguate_email_matches_by_last_name": True},
+    )
+    assert state["summary"]["constituents"]["fail"] == 1
+    assert "no last name" in state["bookmarks"]["constituents"][0]["error"]
+
+
+def test_single_email_match_no_last_overlap_creates(api, run_target):
+    api.get(
+        BASE + "constituent/v1/constituents/search",
+        json={"value": [{"id": "1"}]},
+    )
+    api.get(BASE + "constituent/v1/constituents/1", json={"id": "1", "last": "Other"})
+    record = {
+        "externalId": "new-donor",
+        "first": "Jane",
+        "last": "Donor",
+        "type": "Individual",
+        "email": {"address": "shared@example.com", "type": "Email"},
+    }
+    add_json(
+        api,
+        "POST",
+        "constituent/v1/constituents",
+        {k: v for k, v in record.items() if k != "externalId"},
+        {"id": "99"},
+    )
+    state = run_target(
+        [("constituents", record)],
+        config={"disambiguate_email_matches_by_last_name": True},
+    )
+    assert state["bookmarks"]["constituents"][0]["id"] == "99"
+    assert state["summary"]["constituents"]["success"] == 1
+
+
+def test_email_match_on_organization_creates(api, run_target):
+    api.get(
+        BASE + "constituent/v1/constituents/search",
+        json={"value": [{"id": "1"}]},
+    )
+    api.get(
+        BASE + "constituent/v1/constituents/1",
+        json={"id": "1", "type": "Organization", "name": "Donor Inc", "last": "Donor"},
+    )
+    record = {
+        "externalId": "new-donor",
+        "first": "Jane",
+        "last": "Donor",
+        "type": "Individual",
+        "email": {"address": "shared@example.com", "type": "Email"},
+    }
+    add_json(
+        api,
+        "POST",
+        "constituent/v1/constituents",
+        {k: v for k, v in record.items() if k != "externalId"},
+        {"id": "99"},
+    )
+    state = run_target(
+        [("constituents", record)],
+        config={"disambiguate_email_matches_by_last_name": True},
+    )
+    assert state["bookmarks"]["constituents"][0]["id"] == "99"
+    assert state["summary"]["constituents"]["success"] == 1
 
 
 def test_address_duplicate_on_later_page_and_preferred_rule(api, run_target):

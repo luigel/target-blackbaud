@@ -294,13 +294,16 @@ class ConstituentsSink(BlackbaudNativeSink):
         last_key = self._normalized_last(last)
         if not last_key:
             raise ValueError(
-                "Multiple constituents match the email; supply an explicit Blackbaud id"
+                "Constituents match the email but the record has no last name; "
+                "supply an explicit Blackbaud id"
             )
         last_matches = []
         for match in matches:
             constituent = self.request_api(
                 "GET", f"{self.endpoint}/{match['id']}"
             ).json()
+            if str(constituent.get("type") or "").casefold() == "organization":
+                continue
             if self._normalized_last(constituent.get("last")) == last_key:
                 last_matches.append(match)
         return last_matches[0] if last_matches else None
@@ -310,8 +313,8 @@ class ConstituentsSink(BlackbaudNativeSink):
         if self.config.get("disambiguate_email_matches_by_last_name"):
             params["limit"] = 50
             matches = self.list_records(f"{self.endpoint}/search", params=params)
-            if len(matches) <= 1:
-                return matches[0] if matches else None
+            if not matches:
+                return None
             return self._disambiguate_by_last_name(matches, last)
 
         response = self.request_api("GET", f"{self.endpoint}/search", params=params)
